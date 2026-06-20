@@ -1,0 +1,41 @@
+server:
+  port: 8112
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: task-orchestrator
+  datasource:
+    url: jdbc:sqlite:./data/task_orchestrator.db
+    driver-class-name: org.sqlite.JDBC
+    username: admin
+    password: admin
+  jpa:
+    database-platform: org.hibernate.community.dialect.SQLiteDialect
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+    serialization:
+      write-dates-as-timestamps: false
+
+task:
+  orchestrator:
+    thread-pool-size: 20
+    max-retry-count: 3
+    retry-interval-seconds: 10
+    heartbeat-interval-seconds: 5
+    execution-timeout-seconds: 600
+
+logging:
+  level:
+    root: INFO
+    com.orchestrator: DEBUG
+  pattern:
+    console: '%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} - %msg%n'
