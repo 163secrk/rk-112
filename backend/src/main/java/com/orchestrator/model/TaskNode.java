@@ -34,6 +34,9 @@ public class TaskNode {
     @Column(columnDefinition = "TEXT")
     private String config;
 
+    @Column(columnDefinition = "TEXT")
+    private String variables;
+
     private Integer positionX;
 
     private Integer positionY;

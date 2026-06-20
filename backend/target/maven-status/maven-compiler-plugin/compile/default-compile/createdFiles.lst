@@ -2,6 +2,7 @@ com\orchestrator\model\ExecutionLog.class
 com\orchestrator\TaskOrchestratorApplication.class
 com\orchestrator\dto\DAGSaveDTO$DAGSaveDTOBuilder.class
 com\orchestrator\service\WorkflowService.class
+com\orchestrator\service\TaskOrchestratorService$1.class
 com\orchestrator\model\ExecutionInstance$ExecutionInstanceBuilder.class
 com\orchestrator\repository\DAGWorkflowRepository.class
 com\orchestrator\common\PageResult$PageResultBuilder.class

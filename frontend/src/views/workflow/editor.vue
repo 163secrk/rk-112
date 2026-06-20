@@ -313,6 +313,7 @@
               <a-divider style="margin: 8px 0" />
               <a-form-item label="任务配置(JSON)">
                 <a-textarea v-model="selectedNode.config" placeholder='{"key": "value"}' :auto-size="{ minRows: 6, maxRows: 12 }" style="font-family: Consolas, Monaco, monospace; font-size: 12px" />
+                <div class="form-tip">支持使用 ${VAR_NAME} 语法引用环境变量</div>
               </a-form-item>
             </a-form>
           </div>
@@ -356,12 +357,81 @@
                 <a-input v-model="workflowData.cronExpression" placeholder="0 0 2 * * ?" />
                 <div class="form-tip">例如: 0 0 2 * * ? 表示每天凌晨2点执行</div>
               </a-form-item>
-              <a-divider style="margin: 8px 0" />
-              <div class="section-subtitle">全局变量</div>
-              <a-form-item label="变量(JSON)">
-                <a-textarea v-model="workflowData.variables" placeholder='{"env": "prod"}' :auto-size="{ minRows: 4 }" style="font-family: Consolas, Monaco, monospace; font-size: 12px" />
-              </a-form-item>
             </a-form>
+          </div>
+
+          <div v-if="!selectedEdge" class="vars-section">
+            <a-divider style="margin: 8px 0" />
+            <div class="section-subtitle">环境变量</div>
+            <a-tabs v-model:active-key="activeVarTab" size="small" :animation="false">
+              <a-tab-pane key="global" title="全局变量">
+                <div class="var-table-wrap">
+                  <a-table :data="globalVarList" :pagination="false" size="mini" :bordered="{ cell: true }">
+                    <template #columns>
+                      <a-table-column title="变量名" :width="88">
+                        <template #cell="{ record }">
+                          <a-input v-model="record.key" size="mini" placeholder="KEY" allow-clear />
+                        </template>
+                      </a-table-column>
+                      <a-table-column title="变量值">
+                        <template #cell="{ record }">
+                          <a-input v-model="record.value" size="mini" placeholder="value" allow-clear />
+                        </template>
+                      </a-table-column>
+                      <a-table-column title="" :width="34" align="center">
+                        <template #cell="{ rowIndex }">
+                          <a-button type="text" status="danger" size="mini" @click="removeGlobalVar(rowIndex)">
+                            <template #icon><a-icon type="icon-delete" /></template>
+                          </a-button>
+                        </template>
+                      </a-table-column>
+                    </template>
+                    <template #empty>
+                      <span class="empty-text">暂无全局变量</span>
+                    </template>
+                  </a-table>
+                  <a-button type="dashed" long size="mini" @click="addGlobalVar" class="var-add-btn">
+                    <template #icon><a-icon type="icon-plus" /></template>
+                    添加变量
+                  </a-button>
+                </div>
+              </a-tab-pane>
+
+              <a-tab-pane key="node" title="当前节点变量" :disabled="!selectedNode">
+                <div v-if="selectedNode" class="var-table-wrap">
+                  <a-table :data="nodeVarList" :pagination="false" size="mini" :bordered="{ cell: true }">
+                    <template #columns>
+                      <a-table-column title="变量名" :width="88">
+                        <template #cell="{ record }">
+                          <a-input v-model="record.key" size="mini" placeholder="KEY" allow-clear />
+                        </template>
+                      </a-table-column>
+                      <a-table-column title="变量值">
+                        <template #cell="{ record }">
+                          <a-input v-model="record.value" size="mini" placeholder="value" allow-clear />
+                        </template>
+                      </a-table-column>
+                      <a-table-column title="" :width="34" align="center">
+                        <template #cell="{ rowIndex }">
+                          <a-button type="text" status="danger" size="mini" @click="removeNodeVar(rowIndex)">
+                            <template #icon><a-icon type="icon-delete" /></template>
+                          </a-button>
+                        </template>
+                      </a-table-column>
+                    </template>
+                    <template #empty>
+                      <span class="empty-text">暂无节点变量</span>
+                    </template>
+                  </a-table>
+                  <a-button type="dashed" long size="mini" @click="addNodeVar" class="var-add-btn">
+                    <template #icon><a-icon type="icon-plus" /></template>
+                    添加变量
+                  </a-button>
+                  <div class="form-tip">节点变量将覆盖同名的全局变量</div>
+                </div>
+                <a-empty v-else description="请先选择一个节点" :style="{ padding: '24px 0' }" />
+              </a-tab-pane>
+            </a-tabs>
           </div>
         </div>
         <div class="panel-stats">
@@ -380,7 +450,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import { getTaskTypes } from '@/api/meta'
@@ -418,6 +488,67 @@ const edges = ref([])
 const selectedNode = ref(null)
 const selectedEdge = ref(null)
 const edgeCondition = ref('SUCCESS')
+
+const activeVarTab = ref('global')
+const globalVarList = ref([])
+const nodeVarList = ref([])
+
+function parseVars(jsonStr) {
+  if (!jsonStr) return []
+  try {
+    const obj = JSON.parse(jsonStr)
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      return Object.keys(obj).map(k => ({ key: k, value: obj[k] == null ? '' : String(obj[k]) }))
+    }
+  } catch (e) {
+    // ignore malformed JSON
+  }
+  return []
+}
+
+function serializeVars(list) {
+  const obj = {}
+  for (const item of list) {
+    const key = (item.key || '').trim()
+    if (key) obj[key] = item.value ?? ''
+  }
+  return Object.keys(obj).length ? JSON.stringify(obj) : ''
+}
+
+function addGlobalVar() {
+  globalVarList.value.push({ key: '', value: '' })
+}
+
+function removeGlobalVar(index) {
+  globalVarList.value.splice(index, 1)
+}
+
+function addNodeVar() {
+  if (!selectedNode.value) return
+  nodeVarList.value.push({ key: '', value: '' })
+}
+
+function removeNodeVar(index) {
+  nodeVarList.value.splice(index, 1)
+}
+
+watch(globalVarList, (list) => {
+  workflowData.variables = serializeVars(list)
+}, { deep: true })
+
+watch(nodeVarList, (list) => {
+  if (selectedNode.value) {
+    selectedNode.value.variables = serializeVars(list)
+  }
+}, { deep: true })
+
+watch(selectedNode, (node) => {
+  nodeVarList.value = node ? parseVars(node.variables) : []
+  if (!node && activeVarTab.value === 'node') {
+    activeVarTab.value = 'global'
+  }
+})
+
 
 const taskTypes = ref([])
 const nodeWidth = 180
@@ -533,6 +664,7 @@ function onCanvasDrop(e) {
     description: '',
     taskType: type.value,
     config: '',
+    variables: '',
     positionX: pos.x - nodeWidth / 2,
     positionY: pos.y - nodeHeight / 2,
     maxRetryCount: 3,
@@ -704,8 +836,12 @@ async function loadData() {
       workflowData.status = data.status
       workflowData.cronExpression = data.cronExpression || ''
       workflowData.variables = data.variables || ''
-      nodes.value = data.nodes || []
+      nodes.value = (data.nodes || []).map(n => ({ ...n, variables: n.variables || '' }))
       edges.value = data.edges || []
+      globalVarList.value = parseVars(workflowData.variables)
+      if (selectedNode.value) {
+        nodeVarList.value = parseVars(selectedNode.value.variables)
+      }
     } catch (e) {
       Message.error('加载失败')
     }
@@ -770,6 +906,7 @@ onMounted(async () => {
 }
 
 .right-panel {
+  width: 300px;
   border-right: none;
   border-left: 1px solid var(--border-color);
 }
@@ -934,6 +1071,50 @@ onMounted(async () => {
     padding: 10px 12px;
     background: var(--bg-card);
     border-radius: 6px;
+  }
+}
+
+.vars-section {
+  .section-subtitle {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    padding: 4px 0 10px;
+    letter-spacing: 0.5px;
+  }
+
+  .form-tip {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    margin-top: 6px;
+  }
+
+  .empty-text {
+    color: var(--text-tertiary);
+    font-size: 12px;
+  }
+
+  :deep(.arco-tabs-content) {
+    padding-top: 8px;
+  }
+
+  .var-table-wrap {
+    :deep(.arco-table-th) {
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+
+    :deep(.arco-table-td) {
+      padding: 4px 6px;
+    }
+
+    :deep(.arco-input-wrapper) {
+      background: var(--bg-card) !important;
+    }
+  }
+
+  .var-add-btn {
+    margin-top: 8px;
+    border-style: dashed !important;
   }
 }
 

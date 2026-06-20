@@ -63,6 +63,7 @@ public class WorkflowService {
                 .id(dag.getId())
                 .name(dag.getName())
                 .description(dag.getDescription())
+                .tags(dag.getTags())
                 .status(dag.getStatus().name())
                 .cronExpression(dag.getCronExpression())
                 .variables(dag.getVariables())
@@ -71,7 +72,6 @@ public class WorkflowService {
                 .nodes(nodes)
                 .edges(edges)
                 .build();
-        dto.setTagsFromString(dag.getTags());
         return dto;
     }
 

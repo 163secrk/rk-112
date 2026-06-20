@@ -20,7 +20,7 @@ public class DAGSaveDTO {
     private Long id;
     private String name;
     private String description;
-    private List<String> tags;
+    private String tags;
     private String cronExpression;
     private String variables;
     private List<TaskNode> nodes;
@@ -28,7 +28,7 @@ public class DAGSaveDTO {
 
     @JsonIgnore
     public String getTagsAsString() {
-        if (tags == null || tags.isEmpty()) return null;
-        return String.join(",", tags);
+        if (tags == null || tags.trim().isEmpty()) return null;
+        return tags.trim();
     }
 }

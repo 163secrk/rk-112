@@ -1,5 +1,7 @@
 package com.orchestrator.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orchestrator.enums.ExecutionStatus;
 import com.orchestrator.enums.TaskStatus;
 import com.orchestrator.model.*;
@@ -13,6 +15,8 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -36,6 +40,11 @@ public class TaskOrchestratorService {
 
     @Autowired
     private ExecutionLogRepository executionLogRepository;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private static final Pattern VAR_PATTERN = Pattern.compile("\\$\\{([A-Za-z_][A-Za-z0-9_]*)\\}");
 
     @Value("${task.orchestrator.max-retry-count:3}")
     private int maxRetryCount;
@@ -68,6 +77,13 @@ public class TaskOrchestratorService {
 
             List<TaskNode> nodes = taskNodeRepository.findByDagIdOrderByPositionX(instance.getDagId());
             List<TaskEdge> edges = taskEdgeRepository.findByDagId(instance.getDagId());
+
+            DAGWorkflow dag = dagWorkflowRepository.findById(instance.getDagId()).orElse(null);
+            Map<String, String> globalVariables = parseVariables(dag != null ? dag.getVariables() : null);
+            if (!globalVariables.isEmpty()) {
+                addLog(executionId, null, "INFO",
+                        "Loaded global variables: " + globalVariables.keySet());
+            }
 
             if (nodes.isEmpty()) {
                 addLog(executionId, null, "WARN", "No task nodes found in DAG");
@@ -110,7 +126,7 @@ public class TaskOrchestratorService {
             CountDownLatch completionLatch = new CountDownLatch(1);
 
             scheduleReadyTasks(nodeMap, incomingEdges, taskExecutions, completedNodes, runningNodes,
-                    executor, executionId, completionLatch);
+                    executor, executionId, completionLatch, globalVariables);
 
             boolean completed = completionLatch.await(executionTimeoutSeconds, TimeUnit.SECONDS);
             executor.shutdownNow();
@@ -156,7 +172,8 @@ public class TaskOrchestratorService {
                                     Set<Long> runningNodes,
                                     ExecutorService executor,
                                     Long executionId,
-                                    CountDownLatch completionLatch) {
+                                    CountDownLatch completionLatch,
+                                    Map<String, String> globalVariables) {
         boolean foundReady = false;
 
         for (Map.Entry<Long, TaskNode> entry : nodeMap.entrySet()) {
@@ -193,7 +210,7 @@ public class TaskOrchestratorService {
 
                 executor.submit(() -> {
                     try {
-                        executeTaskWithRetry(node, te, taskExecutions, executionId);
+                        executeTaskWithRetry(node, te, taskExecutions, executionId, globalVariables);
                     } catch (Exception e) {
                         log.error("Task execution error", e);
                         te.setStatus(TaskStatus.FAILED);
@@ -207,7 +224,7 @@ public class TaskOrchestratorService {
                             completionLatch.countDown();
                         } else {
                             scheduleReadyTasks(nodeMap, incomingEdges, taskExecutions,
-                                    completedNodes, runningNodes, executor, executionId, completionLatch);
+                                    completedNodes, runningNodes, executor, executionId, completionLatch, globalVariables);
                         }
                     }
                 });
@@ -222,7 +239,8 @@ public class TaskOrchestratorService {
 
     private void executeTaskWithRetry(TaskNode node, TaskExecution te,
                                       Map<Long, TaskExecution> taskExecutions,
-                                      Long executionId) throws InterruptedException {
+                                      Long executionId,
+                                      Map<String, String> globalVariables) throws InterruptedException {
         int retryCount = 0;
         int maxRetries = node.getMaxRetryCount() != null ? node.getMaxRetryCount() : maxRetryCount;
         int retryInterval = node.getRetryIntervalSeconds() != null ? node.getRetryIntervalSeconds() : retryIntervalSeconds;
@@ -245,7 +263,7 @@ public class TaskOrchestratorService {
                     (retryCount > 0 ? "Retry " + retryCount + ": " : "") + "Executing task: " + node.getName());
 
             try {
-                boolean success = executeSingleTask(node, te);
+                boolean success = executeSingleTask(node, te, globalVariables);
                 te.setEndTime(LocalDateTime.now());
 
                 if (success) {
@@ -278,9 +296,28 @@ public class TaskOrchestratorService {
         }
     }
 
-    private boolean executeSingleTask(TaskNode node, TaskExecution te) {
+    private boolean executeSingleTask(TaskNode node, TaskExecution te, Map<String, String> globalVariables) {
         addLog(te.getExecutionId(), te.getId(), "INFO",
                 "Task type: " + node.getTaskType() + ", NodeId: " + node.getId());
+
+        Map<String, String> nodeVariables = parseVariables(node.getVariables());
+        Map<String, String> mergedVariables = new LinkedHashMap<>(globalVariables);
+        mergedVariables.putAll(nodeVariables);
+
+        if (!mergedVariables.isEmpty()) {
+            List<String> overridden = nodeVariables.keySet().stream()
+                    .filter(globalVariables::containsKey)
+                    .collect(Collectors.toList());
+            addLog(te.getExecutionId(), te.getId(), "INFO",
+                    "Effective variables for task '" + node.getName() + "': " + mergedVariables.keySet()
+                            + (overridden.isEmpty() ? "" : " (node overrides: " + overridden + ")"));
+        }
+
+        String resolvedConfig = resolveVariables(node.getConfig(), mergedVariables);
+        if (node.getConfig() != null && !node.getConfig().isBlank()) {
+            addLog(te.getExecutionId(), te.getId(), "INFO",
+                    "Resolved task config: " + resolvedConfig);
+        }
 
         Random random = new Random();
         int duration = 1000 + random.nextInt(3000);
@@ -316,6 +353,34 @@ public class TaskOrchestratorService {
         }
 
         return success;
+    }
+
+    private Map<String, String> parseVariables(String json) {
+        if (json == null || json.isBlank()) {
+            return new LinkedHashMap<>();
+        }
+        try {
+            Map<String, String> map = objectMapper.readValue(json, new TypeReference<Map<String, String>>() {});
+            return new LinkedHashMap<>(map);
+        } catch (Exception e) {
+            log.warn("Failed to parse variables JSON: {}", json, e);
+            return new LinkedHashMap<>();
+        }
+    }
+
+    private String resolveVariables(String config, Map<String, String> variables) {
+        if (config == null || config.isEmpty() || variables.isEmpty()) {
+            return config;
+        }
+        Matcher matcher = VAR_PATTERN.matcher(config);
+        StringBuilder sb = new StringBuilder();
+        while (matcher.find()) {
+            String key = matcher.group(1);
+            String replacement = variables.getOrDefault(key, matcher.group(0));
+            matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
     }
 
     public void cancelExecution(Long executionId) {
