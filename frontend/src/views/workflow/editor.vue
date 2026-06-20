@@ -249,24 +249,24 @@
                   </div>
                 </foreignObject>
                 <circle
-                  class="port port-output"
+                  class="port port-input"
                   cx="0"
                   :cy="nodeHeight / 2"
                   r="7"
                   :fill="getNodeColor(node)"
                   stroke="#0a0e1a"
                   stroke-width="2"
-                  @mousedown.stop="onPortMouseDown($event, node, 'output')"
+                  @mousedown.stop="onPortMouseDown($event, node, 'input')"
                 />
                 <circle
-                  class="port port-input"
+                  class="port port-output"
                   :cx="nodeWidth"
                   :cy="nodeHeight / 2"
                   r="7"
                   :fill="getNodeColor(node)"
                   stroke="#0a0e1a"
                   stroke-width="2"
-                  @mousedown.stop="onPortMouseDown($event, node, 'input')"
+                  @mousedown.stop="onPortMouseDown($event, node, 'output')"
                 />
               </g>
             </g>
@@ -450,9 +450,9 @@ function getEdgePath(edge) {
   const target = nodes.value.find(n => n.id === edge.targetNodeId)
   if (!source || !target) return ''
 
-  const x1 = source.positionX
+  const x1 = source.positionX + nodeWidth
   const y1 = source.positionY + nodeHeight / 2
-  const x2 = target.positionX + nodeWidth
+  const x2 = target.positionX
   const y2 = target.positionY + nodeHeight / 2
 
   const dx = Math.abs(x2 - x1)
@@ -576,7 +576,7 @@ function onCanvasMouseMove(e) {
   }
   if (isConnecting.value && connectFromNode.value) {
     const pos = screenToCanvas(e.clientX, e.clientY)
-    const sx = connectFromNode.value.positionX
+    const sx = connectFromNode.value.positionX + nodeWidth
     const sy = connectFromNode.value.positionY + nodeHeight / 2
     const dx = Math.abs(pos.x - sx)
     const offset = Math.max(40, dx * 0.4)
@@ -589,7 +589,7 @@ function handleMouseUpGlobal(e) {
     let targetNode = null
     for (const n of nodes.value) {
       const pos = screenToCanvas(e.clientX, e.clientY)
-      const nx = n.positionX + nodeWidth
+      const nx = n.positionX
       const ny = n.positionY + nodeHeight / 2
       if (Math.hypot(pos.x - nx, pos.y - ny) < 20 / scale.value) {
         targetNode = n
@@ -638,7 +638,7 @@ function onPortMouseDown(e, node, portType) {
     isConnecting.value = true
     connectFromNode.value = node
     const pos = screenToCanvas(e.clientX, e.clientY)
-    const sx = node.positionX
+    const sx = node.positionX + nodeWidth
     const sy = node.positionY + nodeHeight / 2
     tempEdge.value = `M ${sx} ${sy} L ${pos.x} ${pos.y}`
   }

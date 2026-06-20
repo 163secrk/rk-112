@@ -23,12 +23,13 @@
         :loading="loading"
         :pagination="pagination"
         :bordered="false"
+        :stripe="false"
         @page-change="handlePageChange"
         @page-size-change="handlePageSizeChange"
       >
         <template #columns>
-          <a-table-column title="ID" data-index="id" width="70" />
-          <a-table-column title="名称" data-index="name">
+          <a-table-column title="ID" data-index="id" :width="64" align="center" />
+          <a-table-column title="名称" data-index="name" :min-width="180">
             <template #cell="{ record }">
               <div class="workflow-name-cell">
                 <div class="icon-badge">
@@ -38,44 +39,45 @@
               </div>
             </template>
           </a-table-column>
-          <a-table-column title="描述" data-index="description" ellipsis :width="260" />
-          <a-table-column title="标签" data-index="tags" width="150">
+          <a-table-column title="描述" data-index="description" ellipsis :min-width="180" />
+          <a-table-column title="标签" data-index="tags" :width="140">
             <template #cell="{ record }">
               <a-space v-if="record.tags" size="mini">
                 <a-tag v-for="tag in record.tags.split(',').slice(0, 2)" :key="tag" size="small">
                   {{ tag }}
                 </a-tag>
               </a-space>
+              <span v-else class="empty-text">-</span>
             </template>
           </a-table-column>
-          <a-table-column title="状态" data-index="status" width="100">
+          <a-table-column title="状态" data-index="status" :width="90">
             <template #cell="{ record }">
               <a-tag :color="getStatusColor(record.status)" size="small">
                 {{ getStatusLabel(record.status) }}
               </a-tag>
             </template>
           </a-table-column>
-          <a-table-column title="Cron" data-index="cronExpression" width="150">
+          <a-table-column title="Cron" data-index="cronExpression" :width="140">
             <template #cell="{ record }">
               <span v-if="record.cronExpression" class="cron-text">{{ record.cronExpression }}</span>
               <span v-else class="empty-text">-</span>
             </template>
           </a-table-column>
-          <a-table-column title="最后执行" data-index="lastExecuteTime" width="170">
+          <a-table-column title="最后执行" data-index="lastExecuteTime" :width="150">
             <template #cell="{ record }">
               <span v-if="record.lastExecuteTime">{{ record.lastExecuteTime }}</span>
               <span v-else class="empty-text">从未执行</span>
             </template>
           </a-table-column>
-          <a-table-column title="创建时间" data-index="createdAt" width="170" />
-          <a-table-column title="操作" width="260" fixed="right">
+          <a-table-column title="创建时间" data-index="createdAt" :width="150" />
+          <a-table-column title="操作" :width="220" align="center">
             <template #cell="{ record }">
-              <a-space size="mini">
-                <a-link @click="goToEditor(record.id)">
+              <a-space size="mini" wrap="false">
+                <a-link @click="goToEditor(record.id)" style="white-space: nowrap">
                   <template #icon><a-icon type="icon-edit" /></template>
                   编辑
                 </a-link>
-                <a-link @click="handleTrigger(record)">
+                <a-link @click="handleTrigger(record)" style="white-space: nowrap">
                   <template #icon><a-icon type="icon-play-circle" /></template>
                   执行
                 </a-link>
@@ -84,7 +86,7 @@
                   position="br"
                   @ok="handleDelete(record.id)"
                 >
-                  <a-link style="color: var(--accent-danger)">
+                  <a-link style="color: var(--accent-danger); white-space: nowrap">
                     <template #icon><a-icon type="icon-delete" /></template>
                     删除
                   </a-link>
@@ -187,6 +189,8 @@ onMounted(loadData)
 
 <style lang="less" scoped>
 .workflow-list-page {
+  padding: 20px;
+
   .list-card {
     border-radius: 12px;
   }
@@ -196,10 +200,21 @@ onMounted(loadData)
     justify-content: space-between;
     align-items: center;
     margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 12px;
+
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex: 1;
+      min-width: 0;
+    }
 
     .toolbar-right {
       display: flex;
       gap: 12px;
+      flex-shrink: 0;
     }
   }
 
@@ -217,6 +232,7 @@ onMounted(loadData)
       align-items: center;
       justify-content: center;
       color: var(--accent-primary);
+      flex-shrink: 0;
     }
   }
 
